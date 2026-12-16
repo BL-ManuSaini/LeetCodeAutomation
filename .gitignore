@@ -1,0 +1,9 @@
+*.json
+__pycache__/
+*.xlsx
+.venv/
+venv/
+.env
+cron_log.txt
+.~lock.*
+*.docx
