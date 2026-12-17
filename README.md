@@ -72,9 +72,11 @@ To enable automated synchronization, worksheets should contain the following hea
 2. **Repository variables** (Settings > Secrets and variables > Actions > Variables; also read from the environment locally):
    - `TRACKING_START_DATE` (optional, `YYYY-MM-DD`): semester start for both semesters. Defaults to `2027-01-04` (Monday). Empty means default.
    - `TRACKING_START_DATE_4TH_SEM` / `TRACKING_START_DATE_6TH_SEM` (optional): per-semester overrides.
+   - `WEEK_START_DAY` (optional, weekday name, default `tuesday`): day each tracking week begins; Week 1 begins on the first such day on or after the start date. Set `sunday` for Sunday-to-Saturday weeks.
    - `AVERAGES_SHEET_ID`: ID of the combined averages spreadsheet, with tabs `4th Sem Tracker` and `6th Sem Tracker`. Until it is set, only the two production sheets are processed and no roster sync runs.
 3. **Formatting**: each run sets the Easy, Medium, Hard, count and week columns to black, non-underlined text, and removes underlining from both status columns. Runs within `BASELINE_GRACE_HOURS` (6h) of the start only record baselines, so solves from before the start never reach Week 1.
-4. **Weeks** run Tuesday to Monday. Week 1 begins on the first Tuesday on or after the start date (5 January 2027 for the default start).
+4. **New averages spreadsheet**: once `AVERAGES_SHEET_ID` is set and the sheet is shared with the service account, run `python setup_section_analytics.py` once. It seeds empty tracker tabs with the production header, syncs the roster, and (re)builds the `Section Analytics` tab: per-section averages, medians and a weekly trend table as live formulas, with all charts below the tables. Sections are read from production at setup; re-run it if a section is added. Re-running replaces only the `Section Analytics` tab.
+5. **Weeks** run Tuesday to Monday. Week 1 begins on the first Tuesday on or after the start date (5 January 2027 for the default start).
 
 ---
 

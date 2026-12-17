@@ -35,4 +35,5 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           TRACKING_START_DATE: ${{ vars.TRACKING_START_DATE }}
           AVERAGES_SHEET_ID: ${{ vars.AVERAGES_SHEET_ID }}
+          WEEK_START_DAY: ${{ vars.WEEK_START_DAY }}
         run: python gsheets_fetcher.py

@@ -29,12 +29,41 @@ def ist_midnight_ts(date_str: str) -> int:
     return int(parsed.replace(tzinfo=IST).timestamp())
 
 
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+DEFAULT_WEEK_START_DAY = "tuesday"  # weeks run Tuesday..Monday
+
+
+def parse_week_start_day(value: str) -> int:
+    """Weekday name (case-insensitive; empty means the default) -> Python weekday, Monday == 0."""
+    name = (value or "").strip().lower() or DEFAULT_WEEK_START_DAY
+    if name not in WEEKDAYS:
+        raise ValueError(f"Invalid WEEK_START_DAY {value!r}: expected a weekday name such as 'tuesday'")
+    return WEEKDAYS.index(name)
+
+
+def first_weekday_on_or_after(ts: int, weekday: int) -> int:
+    """Returns IST midnight of the first `weekday` (Monday == 0) on or after the IST date of ts."""
+    day = datetime.fromtimestamp(ts, IST).date()
+    target = day + timedelta(days=(weekday - day.weekday()) % 7)
+    return int(datetime(target.year, target.month, target.day, tzinfo=IST).timestamp())
+
+
+def week_one_anchor(start_ts: int, weekday: int) -> int:
+    """Start of Week 1 for a semester starting at start_ts.
+
+    A start on the week-start day, or the day before it (e.g. Monday for Tuesday weeks),
+    gives a full Week 1 from the next week-start day. Any other start falls inside a
+    short Week 1 that began on the previous week-start day and closes at the normal
+    week end, e.g. a Thursday start with Sunday weeks: Week 1 = Thu..Sat, Week 2 from Sunday.
+    """
+    next_start = first_weekday_on_or_after(start_ts, weekday)
+    gap_days = round((next_start - start_ts) / 86400)
+    return next_start if gap_days <= 1 else next_start - 7 * 86400
+
+
 def first_tuesday_on_or_after(ts: int) -> int:
     """Returns IST midnight of the first Tuesday on or after the IST date of ts."""
-    day = datetime.fromtimestamp(ts, IST).date()
-    days_ahead = (1 - day.weekday()) % 7  # Tuesday == 1
-    target = day + timedelta(days=days_ahead)
-    return int(datetime(target.year, target.month, target.day, tzinfo=IST).timestamp())
+    return first_weekday_on_or_after(ts, WEEKDAYS.index("tuesday"))
 
 
 def _env_value(env: Mapping[str, str], key: str) -> str:
@@ -47,7 +76,14 @@ def build_semester_schedule(env: Mapping[str, str]) -> Dict[str, Dict]:
 
     TRACKING_START_DATE applies to every semester; TRACKING_START_DATE_4TH_SEM and
     TRACKING_START_DATE_6TH_SEM override it per semester. Empty values are ignored.
+    WEEK_START_DAY (default tuesday) is the weekday each tracking week begins on; Week 1
+    begins on the first such day on or after the semester start.
     """
+    week_start = parse_week_start_day(_env_value(env, "WEEK_START_DAY"))
+
+    def anchor(ts: int) -> int:
+        return week_one_anchor(ts, week_start)
+
     common = _env_value(env, "TRACKING_START_DATE") or DEFAULT_TRACKING_START_DATE
     start_4th = ist_midnight_ts(_env_value(env, "TRACKING_START_DATE_4TH_SEM") or common)
     start_6th = ist_midnight_ts(_env_value(env, "TRACKING_START_DATE_6TH_SEM") or common)
@@ -66,17 +102,17 @@ def build_semester_schedule(env: Mapping[str, str]) -> Dict[str, Dict]:
     return {
         "start_dates": keyed(start_4th, start_6th),
         "anchors": keyed(
-            first_tuesday_on_or_after(start_4th), first_tuesday_on_or_after(start_6th)
+            anchor(start_4th), anchor(start_6th)
         ),
         "default_start": common_start,
-        "default_anchor": first_tuesday_on_or_after(common_start),
+        "default_anchor": anchor(common_start),
     }
 
 
 _SCHEDULE = build_semester_schedule(os.environ)
 # Semester start timestamps (00:00:00 IST)
 SEMESTER_START_DATES = _SCHEDULE["start_dates"]
-# Per-semester Tuesday anchors for the weekly progress cycle (Week 1 = Tue..Mon)
+# Per-semester week-1 anchors (WEEK_START_DAY, default Tuesday: Week 1 = Tue..Mon)
 WEEKLY_CYCLE_ANCHORS = _SCHEDULE["anchors"]
 # Default fallback anchor and start (common tracking start date)
 WEEKLY_CYCLE_ANCHOR_TS = _SCHEDULE["default_anchor"]
