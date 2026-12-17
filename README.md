@@ -105,7 +105,7 @@ pytest -v
 
 ## ⏰ Automation & Scheduling
 
-To bypass GitHub Actions' built-in cron scheduler queue delays, scheduled runs can be triggered via external API schedules (e.g., **cron-job.org**) directly to the GitHub repository dispatch API.
+The workflow runs daily at 00:30 IST (`cron: '0 19 * * *'` UTC) via GitHub Actions' scheduler, which can start a few minutes late. Runs never overlap (a `concurrency` group queues them). For tighter timing, an external scheduler (e.g., **cron-job.org**) can call the repository dispatch API instead.
 
 ### Manual Trigger via GitHub API
 You can manually trigger an immediate tracking run on the `main` branch using `curl`:

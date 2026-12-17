@@ -2,6 +2,12 @@ name: LeetCode Trackers Sync
 
 on:
   workflow_dispatch: # Allows manual trigger from GitHub UI
+  schedule:
+    - cron: '0 19 * * *' # Daily 00:30 IST (19:00 UTC); GitHub may start it a few minutes late
+
+concurrency:
+  group: leetcode-tracker-sync
+  cancel-in-progress: false
 
 permissions:
   contents: read
