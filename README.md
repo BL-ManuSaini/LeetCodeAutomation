@@ -26,12 +26,12 @@ If a provided LeetCode ID is misspelled, broken, or does not exist, the user's s
 Measures regular weekly practice by checking if a student has solved at least one problem within the last 7 days (since 00:00:00 IST 7 days ago):
 - **Public Profiles**: Evaluates the timestamp of the student's most recent accepted submission.
 - **Private Profiles**: Compares current total solved against the cell value recorded during the previous run.
-- **Result**: Marked **`ACTIVE`** if activity occurred within 7 days; otherwise marked **`INACTIVE`**. Before the semester start date arrives, defaults to `INACTIVE`.
+- **Result**: Marked **`ACTIVE`** if activity occurred within 7 days; otherwise marked **`INACTIVE`**. Until the student has at least one problem counted in the week columns since the semester start (including before the start and on the first baseline run), marked **`NOT_STARTED`**, matching Semester Status.
 
 ### 3. Semester Status (Cumulative Term Progress)
 Measures cumulative participation since the official semester start dates (**Monday, 4 January 2027** for both the 4th and 6th Semester; configurable, see Setup):
 - Calculates total problems solved during the semester ($\text{prior weeks solved} + \text{current week solved}$).
-- **Result**: Marked **`ACTIVE`** if total solved across the semester is $> 0$; otherwise marked **`NOT_STARTED`**. Before the semester start date arrives, defaults to `NOT_STARTED`.
+- **Result**: Marked **`ACTIVE`** once total counted across the week columns is $> 0$, and stays `ACTIVE` for the rest of the term; otherwise marked **`NOT_STARTED`**. Before the semester start date arrives, always `NOT_STARTED`. The first run records each student's baseline total, so problems solved before that run never count.
 
 ---
 
@@ -40,7 +40,8 @@ Measures cumulative participation since the official semester start dates (**Mon
 | Status | Target Column | Meaning |
 | :--- | :--- | :--- |
 | **`ACTIVE`** | `Weekly Activity Status` | Student solved at least 1 problem during the past 7 days (IST). |
-| **`INACTIVE`** | `Weekly Activity Status` | Student has a LeetCode account but solved **0 problems** during the last 7 days. |
+| **`INACTIVE`** | `Weekly Activity Status` | Student has started the semester but solved **0 problems** during the last 7 days. |
+| **`NOT_STARTED`** | `Weekly Activity Status` | No problem counted since the semester start yet (same as Semester Status). |
 | **`ACTIVE`** | `Semester Status` | Student has solved $\ge 1$ problem since the official start of the semester. |
 | **`NOT_STARTED`** | `Semester Status` | Student has solved **0 problems** since the semester start date. |
 | **`INVALID`** | Both Status Columns | The LeetCode ID provided is broken or misspelled. |
@@ -72,7 +73,8 @@ To enable automated synchronization, worksheets should contain the following hea
    - `TRACKING_START_DATE` (optional, `YYYY-MM-DD`): semester start for both semesters. Defaults to `2027-01-04` (Monday). Empty means default.
    - `TRACKING_START_DATE_4TH_SEM` / `TRACKING_START_DATE_6TH_SEM` (optional): per-semester overrides.
    - `AVERAGES_SHEET_ID`: ID of the combined averages spreadsheet, with tabs `4th Sem Tracker` and `6th Sem Tracker`. Until it is set, only the two production sheets are processed and no roster sync runs.
-3. **Weeks** run Tuesday to Monday. Week 1 begins on the first Tuesday on or after the start date (5 January 2027 for the default start).
+3. **Formatting**: each run sets the Easy, Medium, Hard, count and week columns to black, non-underlined text.
+4. **Weeks** run Tuesday to Monday. Week 1 begins on the first Tuesday on or after the start date (5 January 2027 for the default start).
 
 ---
 

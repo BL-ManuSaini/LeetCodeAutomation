@@ -237,9 +237,11 @@ class GoogleSheetsTracker:
                 int(raw_count_in_sheet) if raw_count_in_sheet.strip().isdigit() else 0
             )
 
+            # Baseline only: a blank Count cell has no prior total to diff against, and
+            # before the start nothing counts. A written "0" is a real baseline, so a
+            # student's first-ever solve is counted.
             is_initial_setup = (
-                raw_count_in_sheet.strip() in ("", "0")
-                or current_count_val == 0
+                raw_count_in_sheet.strip() == ""
                 or now_ist.timestamp() < start_ts
             )
             if is_initial_setup or not has_counts:
@@ -247,13 +249,30 @@ class GoogleSheetsTracker:
             else:
                 new_problems_solved = max(0, final_total - current_count_val)
 
-            status = self.determine_student_status(
-                stats, active_window_start, current_count_val
+            raw_sem_status = (
+                student_row[layout.semester_status_col - 1].strip()
+                if layout.semester_status_col and len(student_row) >= layout.semester_status_col
+                else ""
+            )
+            started = self.has_started_semester(
+                layout, student_row, raw_sem_status, new_problems_solved,
+                is_initial_setup, before_start=now_ist.timestamp() < start_ts,
             )
 
-            # Queue Status update; Count is only queued when we actually have a
-            # fresh total to write (see has_counts above) — otherwise leave the
-            # existing cell untouched, same as the FAILED "Data retained" path.
+            if stats.error == "INVALID":
+                status = sem_status = "INVALID"
+            elif not started:
+                # No problem counted in the week columns yet: both columns NOT_STARTED
+                status = sem_status = "NOT_STARTED"
+            else:
+                status = self.determine_student_status(
+                    stats, active_window_start, current_count_val
+                )
+                sem_status = "ACTIVE"
+
+            # Count is only queued when we actually have a fresh total to write (see
+            # has_counts above) — otherwise leave the existing cell untouched, same as
+            # the FAILED "Data retained" path.
             if has_counts:
                 updates.append(
                     {
@@ -267,37 +286,7 @@ class GoogleSheetsTracker:
                     "values": [[status]],
                 }
             )
-
-            # Queue Semester Status update if column exists
             if layout.semester_status_col:
-                raw_sem_status = (
-                    student_row[layout.semester_status_col - 1].strip()
-                    if len(student_row) >= layout.semester_status_col
-                    else ""
-                )
-                if stats.error == "INVALID":
-                    sem_status = "INVALID"
-                elif now_ist.timestamp() < start_ts:
-                    # Semester not begun: pre-term activity must not latch ACTIVE
-                    sem_status = "NOT_STARTED"
-                elif raw_sem_status == "ACTIVE" or (
-                    status == "ACTIVE"
-                    and self._submitted_since(stats, start_ts)
-                ):
-                    # Latch: once ACTIVE stays ACTIVE. Weekly ACTIVE only counts when the
-                    # submission falls on/after the start (its 7-day window can reach before it).
-                    sem_status = "ACTIVE"
-                elif is_initial_setup:
-                    sem_status = "NOT_STARTED"
-                else:
-                    prior_weeks_solved = 0
-                    for col_idx in layout.week_cols.values():
-                        if len(student_row) >= col_idx:
-                            val_str = str(student_row[col_idx - 1]).strip()
-                            if val_str.isdigit():
-                                prior_weeks_solved += int(val_str)
-                    total_sem_solved = prior_weeks_solved + new_problems_solved
-                    sem_status = "ACTIVE" if total_sem_solved > 0 else "NOT_STARTED"
                 updates.append(
                     {
                         "range": gspread.utils.rowcol_to_a1(t["r"], layout.semester_status_col),
@@ -380,6 +369,7 @@ class GoogleSheetsTracker:
 
         if updates:
             ws.batch_update(updates)
+            self.apply_plain_count_format(ws, layout, last_row=len(vals))
             logger.info(f"    {ws.title} updated in {time.time() - ws_start:.2f}s")
 
     def sync_leetcode_ids(self) -> None:
@@ -639,15 +629,87 @@ class GoogleSheetsTracker:
                 logger.error(f"Error syncing student roster for pair ({prod_id}, {test_id}): {e}")
 
     @staticmethod
-    def _submitted_since(stats: LeetCodeStats, start_ts: int) -> bool:
-        """True when the latest accepted submission is on or after start_ts.
+    def plain_count_format_requests(sheet_id: int, layout: SheetLayout, last_row: int) -> List[dict]:
+        """repeatCell requests giving count columns black, non-underlined text (rows 2..last_row).
 
-        Private profiles expose no timestamp; their weekly ACTIVE comes from a count
-        increase since the last run, which the semester total already captures.
+        Sheets often carry link styling (blue, underlined) into these columns; numbers should
+        read as plain text. Contiguous columns are merged into a single range.
         """
-        if stats.last_submission is None:
+        if last_row < 2:
+            return []
+        cols = sorted(
+            c for c in (
+                layout.easy_col, layout.med_col, layout.hard_col, layout.count_col,
+                layout.revisited_col, *layout.week_cols.values(),
+            ) if c
+        )
+        spans: List[List[int]] = []
+        for c in cols:
+            if spans and c == spans[-1][1] + 1:
+                spans[-1][1] = c
+            else:
+                spans.append([c, c])
+        black = {"red": 0, "green": 0, "blue": 0}
+        return [
+            {
+                "repeatCell": {
+                    "range": {
+                        "sheetId": sheet_id,
+                        "startRowIndex": 1,
+                        "endRowIndex": last_row,
+                        "startColumnIndex": first - 1,
+                        "endColumnIndex": last,
+                    },
+                    "cell": {"userEnteredFormat": {"textFormat": {
+                        "foregroundColor": black,
+                        "foregroundColorStyle": {"rgbColor": black},
+                        "underline": False,
+                    }}},
+                    "fields": "userEnteredFormat.textFormat.foregroundColor,"
+                              "userEnteredFormat.textFormat.foregroundColorStyle,"
+                              "userEnteredFormat.textFormat.underline",
+                }
+            }
+            for first, last in spans
+        ]
+
+    def apply_plain_count_format(self, ws, layout: SheetLayout, last_row: int) -> None:
+        """Best effort: a formatting failure must not fail the data sync."""
+        requests = self.plain_count_format_requests(ws.id, layout, last_row)
+        if not requests:
+            return
+        try:
+            ws.spreadsheet.batch_update({"requests": requests})
+        except Exception as e:
+            logger.warning(f"    Could not reset count column formatting on '{ws.title}': {e}")
+
+    @staticmethod
+    def has_started_semester(
+        layout: SheetLayout,
+        student_row: List[str],
+        raw_sem_status: str,
+        new_problems_solved: int,
+        is_initial_setup: bool,
+        before_start: bool,
+    ) -> bool:
+        """True once a student has at least one problem counted since the semester start.
+
+        Latches via a prior Semester Status of ACTIVE. Never true before the start or on a
+        baseline run, where no problem has been counted into the week columns yet.
+        """
+        if before_start:
             return False
-        return stats.last_submission.timestamp() >= start_ts
+        if raw_sem_status == "ACTIVE":
+            return True
+        if is_initial_setup:
+            return False
+        counted = new_problems_solved
+        for col_idx in layout.week_cols.values():
+            if len(student_row) >= col_idx:
+                val_str = str(student_row[col_idx - 1]).strip()
+                if val_str.isdigit():
+                    counted += int(val_str)
+        return counted > 0
 
     @staticmethod
     def resolve_worksheet(ss, title: str):

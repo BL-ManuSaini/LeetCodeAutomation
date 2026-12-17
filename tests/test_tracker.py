@@ -180,8 +180,11 @@ def test_process_sheet_valid_runs():
         )
     }
     leetcode_client.fetch_stats_batch.return_value = mock_stats
-    
-    tracker.process_sheet(mock_ws, leetcode_client, "GLA SIPP-2026 Attendance & LeetCode Tracker")
+
+    # Semester already underway, so statuses reflect in-term activity
+    past = int((datetime.now(timezone.utc) - timedelta(days=30)).timestamp())
+    with patch.object(GoogleSheetsTracker, "detect_semester_anchor", return_value=(past, past)):
+        tracker.process_sheet(mock_ws, leetcode_client, "GLA SIPP-2026 Attendance & LeetCode Tracker")
     
     # Verify updates list compiled
     # Let's inspect calls to batch_update:
@@ -626,54 +629,6 @@ def test_sync_student_roster_flags_orphans_without_deleting():
     assert not mock_test_ws.delete_rows.called
 
 
-@patch("leetcode_tracker.tracker.GoogleSheetsTracker.authenticate")
-def test_semester_status_auto_activation_and_latching(mock_auth):
-    """Test that Weekly Activity Status ACTIVE automatically sets Semester Status to ACTIVE, and latches permanently."""
-    tracker = GoogleSheetsTracker()
-    leetcode_client = MagicMock()
-    leetcode_client.get_username.side_effect = lambda u: u
-
-    headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status", "Count"]
-    
-    # Row 2: Weekly active student with NOT_STARTED semester status -> should become ACTIVE
-    # Row 3: Previously ACTIVE student who became weekly INACTIVE -> should stay ACTIVE (latched)
-    sheet_data = [
-        headers,
-        ["Student A", "user_a", "INACTIVE", "NOT_STARTED", "50"],
-        ["Student B", "user_b", "INACTIVE", "ACTIVE", "50"],
-    ]
-
-    mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
-    mock_ws.get_all_values.return_value = sheet_data
-
-    # Student A is active this week (recent submission)
-    recent_time = datetime.now(timezone.utc) - timedelta(days=1)
-    old_time = datetime.now(timezone.utc) - timedelta(days=10)
-
-    mock_stats = {
-        "user_a": LeetCodeStats(counts={"All": 50}, last_submission=recent_time),
-        "user_b": LeetCodeStats(counts={"All": 50}, last_submission=old_time),
-    }
-    leetcode_client.fetch_stats_batch.return_value = mock_stats
-
-    # Semester already underway, so latching applies
-    past = int((datetime.now(timezone.utc) - timedelta(days=30)).timestamp())
-    with patch.object(GoogleSheetsTracker, "detect_semester_anchor", return_value=(past, past)):
-        tracker.process_sheet(mock_ws, leetcode_client, "dummy_ss_id")
-
-    assert mock_ws.batch_update.called
-    update_list = mock_ws.batch_update.call_args[0][0]
-
-    # Student A (Row 2): Semester status (D2) must be updated to ACTIVE because Weekly Activity Status is ACTIVE
-    sem_status_a = [u for u in update_list if u["range"] == "D2"][0]
-    assert sem_status_a["values"] == [["ACTIVE"]]
-
-    # Student B (Row 3): Semester status (D3) must stay ACTIVE because it was already ACTIVE (latching)
-    sem_status_b = [u for u in update_list if u["range"] == "D3"][0]
-    assert sem_status_b["values"] == [["ACTIVE"]]
-
-
 def _ws(title, ss_title):
     ws = MagicMock()
     ws.title = title
@@ -787,72 +742,80 @@ def test_resolve_worksheet_raises_when_no_tracker_tab():
 
 
 @patch("leetcode_tracker.tracker.GoogleSheetsTracker.authenticate")
-def test_semester_status_stays_not_started_before_semester_start(mock_auth):
-    """Pre-semester activity must not latch Semester Status to ACTIVE."""
+def _run_status_case(mock_auth, row, stats, start_offset_days=-30):
+    """Process one student row; return {column letter: value} written for row 2."""
     tracker = GoogleSheetsTracker()
-    leetcode_client = MagicMock()
-    leetcode_client.get_username.side_effect = lambda u: u
-
-    headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status", "Count"]
-    sheet_data = [
-        headers,
-        ["Student A", "user_a", "", "", ""],
-        ["Student B", "user_b", "ACTIVE", "ACTIVE", "50"],
-    ]
-    mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
-    mock_ws.get_all_values.return_value = sheet_data
-
-    recent_time = datetime.now(timezone.utc) - timedelta(days=1)
-    leetcode_client.fetch_stats_batch.return_value = {
-        "user_a": LeetCodeStats(counts={"All": 40}, last_submission=recent_time),
-        "user_b": LeetCodeStats(counts={"All": 55}, last_submission=recent_time),
-    }
-
-    future = int((datetime.now(timezone.utc) + timedelta(days=14)).timestamp())
-    with patch.object(GoogleSheetsTracker, "detect_semester_anchor", return_value=(future, future)):
-        tracker.process_sheet(mock_ws, leetcode_client, "dummy_ss_id")
-
-    update_list = mock_ws.batch_update.call_args[0][0]
-    by_range = {u["range"]: u["values"] for u in update_list}
-
-    assert by_range["D2"] == [["NOT_STARTED"]], f"got {by_range['D2']}"
-    assert by_range["D3"] == [["NOT_STARTED"]], f"got {by_range['D3']}"
-    # Weekly status still reflects real recent activity, and baselines are recorded
-    assert by_range["C2"] == [["ACTIVE"]]
-    assert by_range["E2"] == [[40]]
-
-
-@patch("leetcode_tracker.tracker.GoogleSheetsTracker.authenticate")
-def test_semester_status_ignores_weekly_activity_from_before_start(mock_auth):
-    """Weekly ACTIVE from submissions before the start date must not latch Semester ACTIVE."""
-    tracker = GoogleSheetsTracker()
-    leetcode_client = MagicMock()
-    leetcode_client.get_username.side_effect = lambda u: u
-
-    headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status", "Count"]
-    sheet_data = [
-        headers,
-        ["Student A", "user_a", "INACTIVE", "", "50"],
-        ["Student B", "user_b", "INACTIVE", "", "50"],
-    ]
-    mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
-    mock_ws.get_all_values.return_value = sheet_data
-
-    now = datetime.now(timezone.utc)
-    start = int((now - timedelta(hours=1)).timestamp())  # semester began an hour ago
-    leetcode_client.fetch_stats_batch.return_value = {
-        # Solved 3 days ago: weekly ACTIVE, but before the semester began
-        "user_a": LeetCodeStats(counts={"All": 50}, last_submission=now - timedelta(days=3)),
-        # Solved minutes ago: after the start, so the term has begun for them
-        "user_b": LeetCodeStats(counts={"All": 50}, last_submission=now - timedelta(minutes=5)),
-    }
-
+    client = MagicMock()
+    client.get_username.side_effect = lambda u: u
+    headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status", "Count", "Week 1"]
+    ws = MagicMock()
+    ws.title = "LeetCodeTracker"
+    ws.get_all_values.return_value = [headers, ["Student", "user_a", *row]]
+    client.fetch_stats_batch.return_value = {"user_a": stats}
+    start = int((datetime.now(timezone.utc) + timedelta(days=start_offset_days)).timestamp())
     with patch.object(GoogleSheetsTracker, "detect_semester_anchor", return_value=(start, start)):
-        tracker.process_sheet(mock_ws, leetcode_client, "dummy_ss_id")
+        tracker.process_sheet(ws, client, "dummy_ss_id")
+    return {u["range"][0]: u["values"][0][0] for u in ws.batch_update.call_args[0][0]}
 
-    by_range = {u["range"]: u["values"] for u in mock_ws.batch_update.call_args[0][0]}
-    assert by_range["C2"] == [["ACTIVE"]]
-    assert by_range["D2"] == [["NOT_STARTED"]], f"got {by_range['D2']}"
-    assert by_range["D3"] == [["ACTIVE"]], f"got {by_range['D3']}"
+
+_NOW = datetime.now(timezone.utc)
+_RECENT = _NOW - timedelta(hours=2)
+_OLD = _NOW - timedelta(days=10)
+
+
+@pytest.mark.parametrize(
+    "case, row, stats, start_offset_days, expected",
+    [
+        # Baseline run: count cell blank, recent practice -> nothing counted yet
+        ("baseline", ["", "", "", ""], LeetCodeStats(counts={"All": 40}, last_submission=_RECENT),
+         -1, {"C": "NOT_STARTED", "D": "NOT_STARTED", "E": 40}),
+        # Before the start: even a latched ACTIVE resets, practice does not count
+        ("pre_start", ["ACTIVE", "ACTIVE", "50", "3"], LeetCodeStats(counts={"All": 55}, last_submission=_RECENT),
+         14, {"C": "NOT_STARTED", "D": "NOT_STARTED", "E": 55}),
+        # In term, submitted recently but no new problem counted (Week 1 stays 0)
+        ("no_counted_solve", ["INACTIVE", "", "50", "0"], LeetCodeStats(counts={"All": 50}, last_submission=_RECENT),
+         -1, {"C": "NOT_STARTED", "D": "NOT_STARTED", "F": 0}),
+        # In term, two new problems counted -> both ACTIVE
+        ("counted_solve", ["NOT_STARTED", "NOT_STARTED", "50", "0"], LeetCodeStats(counts={"All": 52}, last_submission=_RECENT),
+         -1, {"C": "ACTIVE", "D": "ACTIVE", "F": 2}),
+        # Zero lifetime solves at baseline, then first solve must count
+        ("first_ever_solve", ["NOT_STARTED", "NOT_STARTED", "0", "0"], LeetCodeStats(counts={"All": 1}, last_submission=_RECENT),
+         -1, {"C": "ACTIVE", "D": "ACTIVE", "F": 1}),
+        # Started earlier, quiet this week -> weekly INACTIVE, semester latched ACTIVE
+        ("latched", ["ACTIVE", "ACTIVE", "50", "4"], LeetCodeStats(counts={"All": 50}, last_submission=_OLD),
+         -30, {"C": "INACTIVE", "D": "ACTIVE"}),
+        # Invalid ID stays INVALID in both
+        ("invalid", ["ACTIVE", "ACTIVE", "50", "4"], LeetCodeStats(error="INVALID"),
+         -30, {"C": "INVALID", "D": "INVALID"}),
+    ],
+)
+def test_status_columns(case, row, stats, start_offset_days, expected):
+    written = _run_status_case(row=row, stats=stats, start_offset_days=start_offset_days)
+    for col, value in expected.items():
+        assert written.get(col) == value, f"{case}: column {col} expected {value!r}, got {written.get(col)!r}"
+
+
+def test_plain_count_format_requests_cover_count_and_week_columns_black_no_underline():
+    """Count columns get black, non-underlined text; contiguous columns merge into one range."""
+    headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status",
+               "Easy", "Medium", "Hard", "Final Count", "Week 1", "Week 2"]
+    layout = SheetLayout.detect(headers)
+    requests = GoogleSheetsTracker.plain_count_format_requests(sheet_id=7, layout=layout, last_row=50)
+
+    assert len(requests) == 1, requests
+    cell = requests[0]["repeatCell"]
+    assert cell["range"] == {"sheetId": 7, "startRowIndex": 1, "endRowIndex": 50,
+                             "startColumnIndex": 4, "endColumnIndex": 10}
+    text = cell["cell"]["userEnteredFormat"]["textFormat"]
+    assert text["underline"] is False
+    assert text["foregroundColorStyle"] == {"rgbColor": {"red": 0, "green": 0, "blue": 0}}
+    assert set(cell["fields"].split(",")) == {
+        "userEnteredFormat.textFormat.underline",
+        "userEnteredFormat.textFormat.foregroundColor",
+        "userEnteredFormat.textFormat.foregroundColorStyle",
+    }
+
+
+def test_plain_count_format_requests_skip_header_only_sheet():
+    layout = SheetLayout.detect(["Name", "Leetcode ID", "Status", "Count"])
+    assert GoogleSheetsTracker.plain_count_format_requests(sheet_id=1, layout=layout, last_row=1) == []
