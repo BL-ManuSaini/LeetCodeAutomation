@@ -657,7 +657,10 @@ def test_semester_status_auto_activation_and_latching(mock_auth):
     }
     leetcode_client.fetch_stats_batch.return_value = mock_stats
 
-    tracker.process_sheet(mock_ws, leetcode_client, "dummy_ss_id")
+    # Semester already underway, so latching applies
+    past = int((datetime.now(timezone.utc) - timedelta(days=30)).timestamp())
+    with patch.object(GoogleSheetsTracker, "detect_semester_anchor", return_value=(past, past)):
+        tracker.process_sheet(mock_ws, leetcode_client, "dummy_ss_id")
 
     assert mock_ws.batch_update.called
     update_list = mock_ws.batch_update.call_args[0][0]
@@ -781,3 +784,40 @@ def test_resolve_worksheet_raises_when_no_tracker_tab():
 
     with pytest.raises(gspread.exceptions.WorksheetNotFound):
         GoogleSheetsTracker.resolve_worksheet(ss, "LeetCodeTracker")
+
+
+@patch("leetcode_tracker.tracker.GoogleSheetsTracker.authenticate")
+def test_semester_status_stays_not_started_before_semester_start(mock_auth):
+    """Pre-semester activity must not latch Semester Status to ACTIVE."""
+    tracker = GoogleSheetsTracker()
+    leetcode_client = MagicMock()
+    leetcode_client.get_username.side_effect = lambda u: u
+
+    headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status", "Count"]
+    sheet_data = [
+        headers,
+        ["Student A", "user_a", "", "", ""],
+        ["Student B", "user_b", "ACTIVE", "ACTIVE", "50"],
+    ]
+    mock_ws = MagicMock()
+    mock_ws.title = "LeetCodeTracker"
+    mock_ws.get_all_values.return_value = sheet_data
+
+    recent_time = datetime.now(timezone.utc) - timedelta(days=1)
+    leetcode_client.fetch_stats_batch.return_value = {
+        "user_a": LeetCodeStats(counts={"All": 40}, last_submission=recent_time),
+        "user_b": LeetCodeStats(counts={"All": 55}, last_submission=recent_time),
+    }
+
+    future = int((datetime.now(timezone.utc) + timedelta(days=14)).timestamp())
+    with patch.object(GoogleSheetsTracker, "detect_semester_anchor", return_value=(future, future)):
+        tracker.process_sheet(mock_ws, leetcode_client, "dummy_ss_id")
+
+    update_list = mock_ws.batch_update.call_args[0][0]
+    by_range = {u["range"]: u["values"] for u in update_list}
+
+    assert by_range["D2"] == [["NOT_STARTED"]], f"got {by_range['D2']}"
+    assert by_range["D3"] == [["NOT_STARTED"]], f"got {by_range['D3']}"
+    # Weekly status still reflects real recent activity, and baselines are recorded
+    assert by_range["C2"] == [["ACTIVE"]]
+    assert by_range["E2"] == [[40]]

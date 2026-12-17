@@ -277,6 +277,9 @@ class GoogleSheetsTracker:
                 )
                 if stats.error == "INVALID":
                     sem_status = "INVALID"
+                elif now_ist.timestamp() < start_ts:
+                    # Semester not begun: pre-term activity must not latch ACTIVE
+                    sem_status = "NOT_STARTED"
                 elif raw_sem_status == "ACTIVE" or status == "ACTIVE":
                     # Latch: Once ACTIVE (or if Weekly Activity Status is ACTIVE), stay ACTIVE
                     sem_status = "ACTIVE"
