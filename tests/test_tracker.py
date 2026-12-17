@@ -821,3 +821,38 @@ def test_semester_status_stays_not_started_before_semester_start(mock_auth):
     # Weekly status still reflects real recent activity, and baselines are recorded
     assert by_range["C2"] == [["ACTIVE"]]
     assert by_range["E2"] == [[40]]
+
+
+@patch("leetcode_tracker.tracker.GoogleSheetsTracker.authenticate")
+def test_semester_status_ignores_weekly_activity_from_before_start(mock_auth):
+    """Weekly ACTIVE from submissions before the start date must not latch Semester ACTIVE."""
+    tracker = GoogleSheetsTracker()
+    leetcode_client = MagicMock()
+    leetcode_client.get_username.side_effect = lambda u: u
+
+    headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status", "Count"]
+    sheet_data = [
+        headers,
+        ["Student A", "user_a", "INACTIVE", "", "50"],
+        ["Student B", "user_b", "INACTIVE", "", "50"],
+    ]
+    mock_ws = MagicMock()
+    mock_ws.title = "LeetCodeTracker"
+    mock_ws.get_all_values.return_value = sheet_data
+
+    now = datetime.now(timezone.utc)
+    start = int((now - timedelta(hours=1)).timestamp())  # semester began an hour ago
+    leetcode_client.fetch_stats_batch.return_value = {
+        # Solved 3 days ago: weekly ACTIVE, but before the semester began
+        "user_a": LeetCodeStats(counts={"All": 50}, last_submission=now - timedelta(days=3)),
+        # Solved minutes ago: after the start, so the term has begun for them
+        "user_b": LeetCodeStats(counts={"All": 50}, last_submission=now - timedelta(minutes=5)),
+    }
+
+    with patch.object(GoogleSheetsTracker, "detect_semester_anchor", return_value=(start, start)):
+        tracker.process_sheet(mock_ws, leetcode_client, "dummy_ss_id")
+
+    by_range = {u["range"]: u["values"] for u in mock_ws.batch_update.call_args[0][0]}
+    assert by_range["C2"] == [["ACTIVE"]]
+    assert by_range["D2"] == [["NOT_STARTED"]], f"got {by_range['D2']}"
+    assert by_range["D3"] == [["ACTIVE"]], f"got {by_range['D3']}"

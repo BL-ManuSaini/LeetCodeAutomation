@@ -280,8 +280,12 @@ class GoogleSheetsTracker:
                 elif now_ist.timestamp() < start_ts:
                     # Semester not begun: pre-term activity must not latch ACTIVE
                     sem_status = "NOT_STARTED"
-                elif raw_sem_status == "ACTIVE" or status == "ACTIVE":
-                    # Latch: Once ACTIVE (or if Weekly Activity Status is ACTIVE), stay ACTIVE
+                elif raw_sem_status == "ACTIVE" or (
+                    status == "ACTIVE"
+                    and self._submitted_since(stats, start_ts)
+                ):
+                    # Latch: once ACTIVE stays ACTIVE. Weekly ACTIVE only counts when the
+                    # submission falls on/after the start (its 7-day window can reach before it).
                     sem_status = "ACTIVE"
                 elif is_initial_setup:
                     sem_status = "NOT_STARTED"
@@ -633,6 +637,17 @@ class GoogleSheetsTracker:
 
             except Exception as e:
                 logger.error(f"Error syncing student roster for pair ({prod_id}, {test_id}): {e}")
+
+    @staticmethod
+    def _submitted_since(stats: LeetCodeStats, start_ts: int) -> bool:
+        """True when the latest accepted submission is on or after start_ts.
+
+        Private profiles expose no timestamp; their weekly ACTIVE comes from a count
+        increase since the last run, which the semester total already captures.
+        """
+        if stats.last_submission is None:
+            return False
+        return stats.last_submission.timestamp() >= start_ts
 
     @staticmethod
     def resolve_worksheet(ss, title: str):
