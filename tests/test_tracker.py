@@ -769,6 +769,9 @@ _OLD = _NOW - timedelta(days=10)
         # Baseline run: count cell blank, recent practice -> nothing counted yet
         ("baseline", ["", "", "", ""], LeetCodeStats(counts={"All": 40}, last_submission=_RECENT),
          -1, {"C": "NOT_STARTED", "D": "NOT_STARTED", "E": 40}),
+        # Within the baseline grace window after the start: re-baseline, nothing counted
+        ("grace_window", ["NOT_STARTED", "NOT_STARTED", "50", "0"], LeetCodeStats(counts={"All": 55}, last_submission=_RECENT),
+         -0.05, {"C": "NOT_STARTED", "D": "NOT_STARTED", "E": 55}),
         # Before the start: even a latched ACTIVE resets, practice does not count
         ("pre_start", ["ACTIVE", "ACTIVE", "50", "3"], LeetCodeStats(counts={"All": 55}, last_submission=_RECENT),
          14, {"C": "NOT_STARTED", "D": "NOT_STARTED", "E": 55}),
@@ -802,7 +805,11 @@ def test_plain_count_format_requests_cover_count_and_week_columns_black_no_under
     layout = SheetLayout.detect(headers)
     requests = GoogleSheetsTracker.plain_count_format_requests(sheet_id=7, layout=layout, last_row=50)
 
-    assert len(requests) == 1, requests
+    assert len(requests) == 2, requests
+    status = requests[1]["repeatCell"]
+    assert (status["range"]["startColumnIndex"], status["range"]["endColumnIndex"]) == (2, 4)
+    assert status["cell"]["userEnteredFormat"]["textFormat"] == {"underline": False}
+    assert status["fields"] == "userEnteredFormat.textFormat.underline"
     cell = requests[0]["repeatCell"]
     assert cell["range"] == {"sheetId": 7, "startRowIndex": 1, "endRowIndex": 50,
                              "startColumnIndex": 4, "endColumnIndex": 10}

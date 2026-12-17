@@ -15,6 +15,7 @@ from leetcode_tracker.config import (
     BATCH_SIZE,
     spreadsheets,
     SEMESTER_START_DATES,
+    BASELINE_GRACE_HOURS,
     TRAINING_START_TS,
     ACTIVE_WINDOW_DAYS,
     ID_SYNC_PAIRS,
@@ -242,7 +243,7 @@ class GoogleSheetsTracker:
             # student's first-ever solve is counted.
             is_initial_setup = (
                 raw_count_in_sheet.strip() == ""
-                or now_ist.timestamp() < start_ts
+                or now_ist.timestamp() < start_ts + BASELINE_GRACE_HOURS * 3600
             )
             if is_initial_setup or not has_counts:
                 new_problems_solved = 0
@@ -637,41 +638,48 @@ class GoogleSheetsTracker:
         """
         if last_row < 2:
             return []
-        cols = sorted(
-            c for c in (
-                layout.easy_col, layout.med_col, layout.hard_col, layout.count_col,
-                layout.revisited_col, *layout.week_cols.values(),
-            ) if c
-        )
+        black = {"red": 0, "green": 0, "blue": 0}
+        count_cols = [
+            layout.easy_col, layout.med_col, layout.hard_col, layout.count_col,
+            layout.revisited_col, *layout.week_cols.values(),
+        ]
+        plain = {"foregroundColor": black, "foregroundColorStyle": {"rgbColor": black}, "underline": False}
+        f = "userEnteredFormat.textFormat."
+        count_fields = f"{f}foregroundColor,{f}foregroundColorStyle,{f}underline"
+        # Status columns keep their own colours; only the underline is removed
+        status_cols = [layout.status_col, layout.semester_status_col]
+        return [
+            GoogleSheetsTracker._repeat_cell(sheet_id, last_row, first, last, fmt, fields)
+            for cols, fmt, fields in (
+                (count_cols, plain, count_fields),
+                (status_cols, {"underline": False}, f"{f}underline"),
+            )
+            for first, last in GoogleSheetsTracker._column_spans(cols)
+        ]
+
+    @staticmethod
+    def _column_spans(cols) -> List[List[int]]:
+        """Merge 1-based column numbers (None ignored) into contiguous [first, last] spans."""
         spans: List[List[int]] = []
-        for c in cols:
+        for c in sorted(c for c in cols if c):
             if spans and c == spans[-1][1] + 1:
                 spans[-1][1] = c
             else:
                 spans.append([c, c])
-        black = {"red": 0, "green": 0, "blue": 0}
-        return [
-            {
-                "repeatCell": {
-                    "range": {
-                        "sheetId": sheet_id,
-                        "startRowIndex": 1,
-                        "endRowIndex": last_row,
-                        "startColumnIndex": first - 1,
-                        "endColumnIndex": last,
-                    },
-                    "cell": {"userEnteredFormat": {"textFormat": {
-                        "foregroundColor": black,
-                        "foregroundColorStyle": {"rgbColor": black},
-                        "underline": False,
-                    }}},
-                    "fields": "userEnteredFormat.textFormat.foregroundColor,"
-                              "userEnteredFormat.textFormat.foregroundColorStyle,"
-                              "userEnteredFormat.textFormat.underline",
-                }
+        return spans
+
+    @staticmethod
+    def _repeat_cell(sheet_id: int, last_row: int, first: int, last: int, text_format: dict, fields: str) -> dict:
+        return {
+            "repeatCell": {
+                "range": {
+                    "sheetId": sheet_id, "startRowIndex": 1, "endRowIndex": last_row,
+                    "startColumnIndex": first - 1, "endColumnIndex": last,
+                },
+                "cell": {"userEnteredFormat": {"textFormat": text_format}},
+                "fields": fields,
             }
-            for first, last in spans
-        ]
+        }
 
     def apply_plain_count_format(self, ws, layout: SheetLayout, last_row: int) -> None:
         """Best effort: a formatting failure must not fail the data sync."""

@@ -10,6 +10,9 @@ CONFIG_FILE = "gsheet_config.json"
 BATCH_SIZE = 35
 # Active window rolling days
 ACTIVE_WINDOW_DAYS = 7
+# Runs within this many hours after the semester start only record baselines, so the
+# first in-term run never credits solves made before the start (e.g. late on the eve).
+BASELINE_GRACE_HOURS = 6
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DEFAULT_TRACKING_START_DATE = "2027-01-04"  # Monday
