@@ -50,7 +50,7 @@ Measures cumulative participation since the official semester start dates (**Mon
 
 ## 🛠️ Spreadsheet Structure & Requirements
 
-To enable automated synchronization, worksheets should contain the following header conventions in Row 1. The stats pass updates every tab whose Row 1 matches. The roster sync reads the production tab named `LeetCodeTracker`; if no tab has that name, it uses the first tab with a valid header (for example `Sheet1`):
+To enable automated synchronization, worksheets should contain the following header conventions in Row 1. The stats pass updates every tab whose Row 1 matches. The roster sync reads the production tab named `Leetcode Tracker` (`PROD_TAB_NAME` in `config.py`); if no tab has that name, it uses the first tab with a valid header:
 
 ### Mandatory Core Columns
 1. **`Name`** (or `Full Name`)
@@ -63,6 +63,8 @@ To enable automated synchronization, worksheets should contain the following hea
 ### Optional & Dynamic Columns
 - **`Revisited Problems`**: When present (standard in **Test Sheets**), the script automatically calculates and records repeat solves. If omitted (standard in **Production Sheets**), calculation is safely skipped.
 - **`Week 1`, `Week 2`, `Week 3`...**: Dynamic columns automatically recognized by the engine. You may pre-create unlimited week columns in advance or add them incrementally as the semester progresses.
+- **`Overall Problems Solved`**: Rewritten every run as `=SUM(Week 1:Week N)` per student on all four tracker tabs. Columns are found by header name, so its position does not matter.
+- **TOTAL row and status footer (production sheets only)**: a `TOTAL` row (label in the `Name` column) sits directly below the last student with column sums for Easy, Medium, Hard, Final Count, Overall Problems Solved and every Week. Below it, the `WEEKLY ACTIVITY` table (ACTIVE, INACTIVE, INVALID, NOT_STARTED) and the `SEMESTER ACTIVITY` table (ACTIVE, INVALID, NOT_STARTED) hold `COUNTIF` formulas, rebuilt each run. A tab counts as production when it carries the `STATUS` / `WEEKLY ACTIVITY` footer. Averages tabs never get a TOTAL row or footer, since Section Analytics reads their full columns. The sync treats the TOTAL row and footer as non-student rows, and roster sync inserts new students above them.
 
 ---
 

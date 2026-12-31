@@ -84,9 +84,9 @@ def test_run_sync_sheets(mock_time, mock_auth):
     mock_ss = MagicMock()
     tracker.client.open_by_key.return_value = mock_ss
     
-    # Worksheets: LeetCodeTracker (target) and other worksheets (to ignore)
+    # Worksheets: Leetcode Tracker (target) and other worksheets (to ignore)
     mock_ws_target = MagicMock()
-    mock_ws_target.title = "LeetCodeTracker"
+    mock_ws_target.title = "Leetcode Tracker"
     mock_ws_target.row_values.return_value = ["Name", "Leetcode ID", "Status", "Count"]
     
     mock_ws_ignore = MagicMock()
@@ -121,7 +121,7 @@ def test_process_sheet_empty_or_invalid_layout():
     
     # Case 2: Missing headers
     mock_ws_headers = MagicMock()
-    mock_ws_headers.title = "LeetCodeTracker"
+    mock_ws_headers.title = "Leetcode Tracker"
     mock_ws_headers.get_all_values.return_value = [
         ["Random Header 1", "Random Header 2"]
     ]
@@ -147,7 +147,7 @@ def test_process_sheet_valid_runs():
     ]
     
     mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
+    mock_ws.title = "Leetcode Tracker"
     mock_ws.get_all_values.return_value = sheet_data
     
     # Set up client username extraction mocks
@@ -242,7 +242,7 @@ def test_process_sheet_weekly_progress(mock_auth):
     ]
     
     mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
+    mock_ws.title = "Leetcode Tracker"
     mock_ws.get_all_values.return_value = sheet_data
     
     leetcode_client.get_username.return_value = "Aryan_05_"
@@ -328,7 +328,7 @@ def test_process_sheet_invalid_ids(mock_auth):
     ]
     
     mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
+    mock_ws.title = "Leetcode Tracker"
     mock_ws.get_all_values.return_value = sheet_data
     
     # Use the real get_username logic to return None for invalid URLs
@@ -378,7 +378,7 @@ def test_process_sheet_invalid_id_retains_prior_data(mock_auth):
     ]
 
     mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
+    mock_ws.title = "Leetcode Tracker"
     mock_ws.get_all_values.return_value = sheet_data
 
     leetcode_client.get_username.side_effect = lambda x: x
@@ -414,7 +414,7 @@ def test_process_sheet_revisited_problems(mock_auth):
     ]
     
     mock_ws = MagicMock()
-    mock_ws.title = "LeetCodeTracker"
+    mock_ws.title = "Leetcode Tracker"
     mock_ws.get_all_values.return_value = sheet_data
     
     leetcode_client.get_username.side_effect = lambda x: x
@@ -502,7 +502,7 @@ def test_sync_leetcode_ids():
     
     with patch(
         "leetcode_tracker.tracker.ID_SYNC_PAIRS",
-        [("PROD_KEY", "LeetCodeTracker", "TEST_KEY", "Tracker")],
+        [("PROD_KEY", "Leetcode Tracker", "TEST_KEY", "Tracker")],
     ):
         tracker.sync_leetcode_ids()
     
@@ -551,7 +551,7 @@ def _make_roster_tracker(prod_rows, test_rows, extra_test_tail=None):
     # Static Sr No column (not a SEQUENCE formula) for the resequence helper
     mock_test_ws.get.return_value = [["1"]]
 
-    patcher = patch("leetcode_tracker.tracker.ID_SYNC_PAIRS", [("PROD_KEY", "LeetCodeTracker", "TEST_KEY", "Tracker")])
+    patcher = patch("leetcode_tracker.tracker.ID_SYNC_PAIRS", [("PROD_KEY", "Leetcode Tracker", "TEST_KEY", "Tracker")])
     patcher.start()
     patch.object(tracker, "sync_leetcode_ids").start()
     return tracker, mock_test_ws, mock_prod_ws
@@ -641,10 +641,10 @@ def _ws(title, ss_title):
     [
         ("4th Sem Tracker", "Averages", "4th Semester"),
         ("6th Sem Tracker", "Averages", "6th Semester"),
-        ("LeetCodeTracker", "GLA LeetCode Tracker - 4th Semester", "4th Semester"),
-        ("LeetCodeTracker", "GLA LeetCode Tracker - 6th Semester", "6th Semester"),
-        ("LeetCodeTracker", "GLA 2nd Year Tracker", "4th Semester"),
-        ("LeetCodeTracker", "GLA 3rd_Year Tracker", "6th Semester"),
+        ("Leetcode Tracker", "GLA LeetCode Tracker - 4th Semester", "4th Semester"),
+        ("Leetcode Tracker", "GLA LeetCode Tracker - 6th Semester", "6th Semester"),
+        ("Leetcode Tracker", "GLA 2nd Year Tracker", "4th Semester"),
+        ("Leetcode Tracker", "GLA 3rd_Year Tracker", "6th Semester"),
         # Worksheet tab wins over spreadsheet title naming both semesters
         ("4th Sem Tracker", "GLA 4th-Sem & 6th-Sem - Averages", "4th Semester"),
         ("6th Sem Tracker", "GLA 4th-Sem & 6th-Sem - Averages", "6th Semester"),
@@ -665,7 +665,7 @@ def test_process_sheet_private_fetch_failure_retains_data():
     """A PRIVATE user whose profile fetch fails must not have Count/Easy/Medium/Hard/Status overwritten."""
     tracker = GoogleSheetsTracker()
     ws = MagicMock()
-    ws.title = "LeetCodeTracker"
+    ws.title = "Leetcode Tracker"
     ws.get_all_values.return_value = [
         ["Name", "Leetcode ID", "Status", "Count", "Easy", "Medium", "Hard"],
         ["Pat", "private_u", "ACTIVE", "40", "25", "13", "2"],
@@ -719,11 +719,11 @@ def _mock_ss(worksheets):
 
 
 def test_resolve_worksheet_prefers_named_tab():
-    named = _mock_ws("LeetCodeTracker", TRACKER_HEADER)
+    named = _mock_ws("Leetcode Tracker", TRACKER_HEADER)
     other = _mock_ws("Sheet1", TRACKER_HEADER)
     ss = _mock_ss([other, named])
 
-    assert GoogleSheetsTracker.resolve_worksheet(ss, "LeetCodeTracker") is named
+    assert GoogleSheetsTracker.resolve_worksheet(ss, "Leetcode Tracker") is named
 
 
 def test_resolve_worksheet_falls_back_to_first_valid_tracker_tab():
@@ -731,14 +731,14 @@ def test_resolve_worksheet_falls_back_to_first_valid_tracker_tab():
     sheet1 = _mock_ws("Sheet1", TRACKER_HEADER)
     ss = _mock_ss([notes, sheet1])
 
-    assert GoogleSheetsTracker.resolve_worksheet(ss, "LeetCodeTracker") is sheet1
+    assert GoogleSheetsTracker.resolve_worksheet(ss, "Leetcode Tracker") is sheet1
 
 
 def test_resolve_worksheet_raises_when_no_tracker_tab():
     ss = _mock_ss([_mock_ws("Notes", ["Anything"])])
 
     with pytest.raises(gspread.exceptions.WorksheetNotFound):
-        GoogleSheetsTracker.resolve_worksheet(ss, "LeetCodeTracker")
+        GoogleSheetsTracker.resolve_worksheet(ss, "Leetcode Tracker")
 
 
 @patch("leetcode_tracker.tracker.GoogleSheetsTracker.authenticate")
@@ -749,7 +749,7 @@ def _run_status_case(mock_auth, row, stats, start_offset_days=-30):
     client.get_username.side_effect = lambda u: u
     headers = ["Name", "Leetcode ID", "Weekly Activity Status", "Semester Status", "Count", "Week 1"]
     ws = MagicMock()
-    ws.title = "LeetCodeTracker"
+    ws.title = "Leetcode Tracker"
     ws.get_all_values.return_value = [headers, ["Student", "user_a", *row]]
     client.fetch_stats_batch.return_value = {"user_a": stats}
     start = int((datetime.now(timezone.utc) + timedelta(days=start_offset_days)).timestamp())

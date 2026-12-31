@@ -127,11 +127,14 @@ PROD_SHEET_ID_6TH_SEM = "1P5sRZXaVJmlmKxOIJ5GuUQmciYh5AoMCJk3dghsNPhs"
 # Combined averages (test) spreadsheet; empty until created and supplied via AVERAGES_SHEET_ID
 COMBINED_TEST_SHEET_ID = os.environ.get("AVERAGES_SHEET_ID", "").strip()
 
+# Production tracker tab name (resolve_worksheet falls back to any tab with a valid header)
+PROD_TAB_NAME = "Leetcode Tracker"
+
 # ID Synchronization Pairs: [(prod_id, prod_ws, test_id, test_ws), ...]
 ID_SYNC_PAIRS = (
     [
-        (PROD_SHEET_ID_4TH_SEM, "LeetCodeTracker", COMBINED_TEST_SHEET_ID, "4th Sem Tracker"),
-        (PROD_SHEET_ID_6TH_SEM, "LeetCodeTracker", COMBINED_TEST_SHEET_ID, "6th Sem Tracker"),
+        (PROD_SHEET_ID_4TH_SEM, PROD_TAB_NAME, COMBINED_TEST_SHEET_ID, "4th Sem Tracker"),
+        (PROD_SHEET_ID_6TH_SEM, PROD_TAB_NAME, COMBINED_TEST_SHEET_ID, "6th Sem Tracker"),
     ]
     if COMBINED_TEST_SHEET_ID
     else []

@@ -10,6 +10,7 @@ from google.oauth2.service_account import Credentials
 import gspread
 
 from leetcode_tracker.config import (
+    PROD_TAB_NAME,
     SCOPES,
     SERVICE_ACCOUNT_FILE,
     BATCH_SIZE,
@@ -25,6 +26,7 @@ from leetcode_tracker.config import (
 from leetcode_tracker.models import LeetCodeStats, SheetLayout
 from leetcode_tracker.client import LeetCodeClient
 from leetcode_tracker.roster_sync import compute_roster_diff, _find_id_col
+from leetcode_tracker import sheet_footer
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +99,10 @@ class GoogleSheetsTracker:
             return
 
         # Build list of tasks for rows containing LeetCode IDs
+        # Rows from the TOTAL row / STATUS block down are summary rows, never students
+        footer_idx = sheet_footer.footer_start_index(vals)
         tasks = []
-        for i, row in enumerate(vals[1:]):
+        for i, row in enumerate(vals[1:footer_idx]):
             row_idx = i + 2  # 1-indexed, skipping headers
             raw_id = row[layout.id_col - 1] if len(row) >= layout.id_col else ""
             username = leetcode_client.get_username(raw_id)
@@ -111,6 +115,7 @@ class GoogleSheetsTracker:
 
         if not tasks:
             logger.info("    No student tasks containing LeetCode IDs found.")
+            self._write_summary(ws, vals)
             return
 
         # Active window calculation (00:00:00 IST ACTIVE_WINDOW_DAYS ago) for ACTIVE status
@@ -134,6 +139,8 @@ class GoogleSheetsTracker:
         current_week = int(elapsed_seconds / (7 * 24 * 3600)) + 1
         if current_week < 1:
             current_week = 1
+        # Before the semester start nothing counts: no Week N writes (counts stay as baseline)
+        before_start = now_ist.timestamp() < start_ts
 
         updates = []
 
@@ -257,7 +264,7 @@ class GoogleSheetsTracker:
             )
             started = self.has_started_semester(
                 layout, student_row, raw_sem_status, new_problems_solved,
-                is_initial_setup, before_start=now_ist.timestamp() < start_ts,
+                is_initial_setup, before_start=before_start,
             )
 
             if stats.error == "INVALID":
@@ -344,7 +351,7 @@ class GoogleSheetsTracker:
                 )
 
             # Queue incremental weekly progress update
-            if not is_initial_setup and stats.error != "INVALID" and stats.counts is not None:
+            if not before_start and not is_initial_setup and stats.error != "INVALID" and stats.counts is not None:
                 current_week_col = layout.week_cols.get(current_week)
                 if current_week_col:
                     student_row = t["data"]
@@ -373,6 +380,16 @@ class GoogleSheetsTracker:
             self.apply_plain_count_format(ws, layout, last_row=len(vals))
             logger.info(f"    {ws.title} updated in {time.time() - ws_start:.2f}s")
 
+        self._write_summary(ws, vals)
+
+    @staticmethod
+    def _write_summary(ws, vals: List[List[str]]) -> None:
+        """Overall/TOTAL/footer cells; a failure is logged and never aborts the sync."""
+        try:
+            sheet_footer.apply_summary(ws, vals)
+        except Exception as e:
+            logger.error(f"    Could not update Overall/TOTAL/footer cells on '{ws.title}': {e}")
+
     def sync_leetcode_ids(self) -> None:
         """Syncs Leetcode IDs from Production Sheets to Test Sheets using Roll No as the key."""
         logger.info("Synchronizing LeetCode IDs from Production to Test sheets...")
@@ -382,7 +399,7 @@ class GoogleSheetsTracker:
                     prod_id, prod_ws_title, test_id, test_ws_title = pair
                 else:
                     prod_id, test_id = pair
-                    prod_ws_title, test_ws_title = "LeetCodeTracker", "LeetCodeTracker"
+                    prod_ws_title, test_ws_title = PROD_TAB_NAME, PROD_TAB_NAME
 
                 prod_ss = self.client.open_by_key(prod_id)
                 test_ss = self.client.open_by_key(test_id)
@@ -421,7 +438,7 @@ class GoogleSheetsTracker:
 
                 # Build map of Roll No -> Leetcode ID from Production Sheet
                 id_map = {}
-                for row in prod_vals[1:]:
+                for row in prod_vals[1 : sheet_footer.footer_start_index(prod_vals)]:
                     if len(row) > max(p_roll_idx, p_id_idx):
                         roll = row[p_roll_idx].strip()
                         lc_id = row[p_id_idx].strip()
@@ -430,7 +447,7 @@ class GoogleSheetsTracker:
 
                 # Queue updates for the Test Sheet
                 updates = []
-                for idx, row in enumerate(test_vals[1:]):
+                for idx, row in enumerate(test_vals[1 : sheet_footer.footer_start_index(test_vals)]):
                     row_num = idx + 2
                     if len(row) > t_roll_idx:
                         roll = row[t_roll_idx].strip()
@@ -457,28 +474,13 @@ class GoogleSheetsTracker:
 
     @staticmethod
     def _footer_row_index(vals: List[List[str]]) -> int:
-        """0-indexed position of the trailing STATUS/COUNT summary block, or len(vals) if absent."""
-        for i, row in enumerate(vals):
-            if row and row[0].strip() == "STATUS":
-                return i
-        return len(vals)
+        """0-indexed first non-student row (TOTAL row or STATUS block), or len(vals) if absent."""
+        return sheet_footer.footer_start_index(vals)
 
     @staticmethod
     def _find_last_student_row(vals: List[List[str]], header: List[str], footer_idx: int) -> int:
-        """1-indexed sheet row of the last row with both a Roll No and a Name, before the footer.
-
-        Falls back to the header row (1) if the sheet has no student rows yet, so a
-        first-ever sync still has a valid insertion point.
-        """
-        roll_i = header.index("Roll No") if "Roll No" in header else None
-        name_i = header.index("Name") if "Name" in header else None
-        if roll_i is None or name_i is None:
-            return footer_idx  # can't identify student rows reliably; insert right before the footer
-        last_idx = None
-        for i in range(1, footer_idx):
-            if len(vals[i]) > max(roll_i, name_i) and vals[i][roll_i].strip() and vals[i][name_i].strip():
-                last_idx = i
-        return (last_idx + 1) if last_idx is not None else 1
+        """1-indexed sheet row of the last student row before the footer (1 if none)."""
+        return sheet_footer.last_student_row(vals, header, footer_idx)
 
     @staticmethod
     def _resequence_sr_no(ws) -> None:
@@ -531,7 +533,7 @@ class GoogleSheetsTracker:
                     prod_id, prod_ws_title, test_id, test_ws_title = pair
                 else:
                     prod_id, test_id = pair
-                    prod_ws_title, test_ws_title = "LeetCodeTracker", "LeetCodeTracker"
+                    prod_ws_title, test_ws_title = PROD_TAB_NAME, PROD_TAB_NAME
 
                 prod_ss = self.client.open_by_key(prod_id)
                 test_ss = self.client.open_by_key(test_id)
@@ -553,7 +555,8 @@ class GoogleSheetsTracker:
                 footer_idx = self._footer_row_index(test_vals)
                 test_body = test_vals[1:footer_idx]
 
-                diff = compute_roster_diff(prod_vals[1:], prod_header, test_body, test_header)
+                diff = compute_roster_diff(
+                    prod_vals[1 : self._footer_row_index(prod_vals)], prod_header, test_body, test_header)
 
                 value_updates = []
                 for u in diff.field_updates:
